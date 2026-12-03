@@ -44,16 +44,22 @@ turn it all back on, create any S3-compatible bucket (R2's free 10 GB is the obv
   `VULTR_OBJECT_STORAGE_*` names still work. Jobs stored as `"vultr"` read as `"s3"`.
 - **Uploads over 4 MB skip Vercel.** Vercel refuses request bodies over 4.5 MB. A form whose
   files add up to more than 4 MB asks `POST /api/uploads` for presigned PUT URLs, sends the files
-  to R2, and posts references instead (`lib/uploads/`). The notes and PDF routes read them back and
+  to the bucket, and posts references instead (`lib/uploads/`). With no bucket that route answers
+  413 and the form says files over 4 MB can't be uploaded yet. The notes and PDF routes read them back and
   delete them; the daily cron sweeps any left behind for a day.
 
 ## Deploying
 
-Both deploy from GitHub on a push to `library-remake`, so the web app and the game server stay on
-the same version (an older game server disconnects clients that send a message type it doesn't
-know). Render only rebuilds when the game server, `packages/` or its Dockerfile change.
+Both deploy from GitHub on a push to `library-remake` (Vercel's production branch and Render's
+branch), so the web app and the game server stay on the same version (an older game server
+disconnects clients that send a message type it doesn't know). Render's build filter only rebuilds
+the game server when `apps/game-server/`, `packages/`, `deploy/Dockerfile.game`, the root
+`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` or `tsconfig.base.json` change, so web-only
+pushes don't restart it and kick everyone out of the library.
 
-By hand: `npx vercel deploy --prod` from `apps/web`, and Render's **Manual Deploy** button.
+By hand: `npx vercel deploy --prod` from the repo root (the Vercel link lives in the root
+`.vercel/`; `.vercelignore` keeps the upload to what the web app needs), and Render's **Manual
+Deploy** button.
 
 ## Environment
 

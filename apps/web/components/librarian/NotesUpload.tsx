@@ -21,6 +21,7 @@ import {
   pagesLabel,
 } from "@/lib/librarian/notes";
 import { localDay } from "@/lib/librarian/planDetails";
+import { withBigFilesUploaded } from "@/lib/uploads/client";
 import {
   type LibrarianTask,
   NOTES_LIMITS,
@@ -37,20 +38,27 @@ import { ICON_BADGE, SQUARE_BTN } from "./parts";
 
 /** Sends the notes (multipart; the fields are in lib/librarian/notes.ts and types.ts). */
 export async function postNotes(form: FormData): Promise<LibrarianTask> {
+  let body: FormData;
+  try {
+    // Over 4 MB in all, the files go to the bucket first (Vercel takes 4.5 MB per request).
+    body = await withBigFilesUploaded(form, "files");
+  } catch (err) {
+    throw new ApiError(0, "upload_failed", (err as Error).message);
+  }
   let res: Response;
   try {
     res = await fetch("/api/librarian/notes", {
       method: "POST",
-      body: form,
+      body,
       cache: "no-store",
       credentials: "same-origin",
     });
   } catch {
     throw new ApiError(0, "network", "Couldn't reach the library's server.");
   }
-  const body: unknown = await res.json().catch(() => null);
+  const answer: unknown = await res.json().catch(() => null);
   if (!res.ok) {
-    const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+    const error = (answer as { error?: { code?: unknown; message?: unknown } } | null)?.error;
     const tooLarge = res.status === 413;
     throw new ApiError(
       res.status,
@@ -62,9 +70,9 @@ export async function postNotes(form: FormData): Promise<LibrarianTask> {
           : `The server couldn't answer (${res.status}).`,
     );
   }
-  if (body === null || typeof body !== "object")
+  if (answer === null || typeof answer !== "object")
     throw new ApiError(res.status, "bad_response", "The server sent something unexpected.");
-  return body as LibrarianTask;
+  return answer as LibrarianTask;
 }
 
 /** The same square sticker as the mic beside it (44px). */

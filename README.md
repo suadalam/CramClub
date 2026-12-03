@@ -10,7 +10,8 @@ next to other students, start a pomodoro, and get to work. Your avatar can mirro
 without any video leaving your computer. Ms. Fenwick, the Librarian, finds sources, builds
 lessons, reads them aloud and, kindly, shushes you when you drift.
 
-- **Live:** https://149-248-61-2.sslip.io (Vultr; `/demo` and `/proof` need the latest deploy)
+- **Live:** https://cramclub.study (Vercel, Render and Cloudflare R2 since December 2026:
+  [docs/hosting.md](docs/hosting.md))
 - **Judges:** open [`/demo`](#demo-mode) for a 60-second guided run, and [`/proof`](#proof-page)
   to see the Tiger Data, Vultr and Auth0 pieces tested live.
 
@@ -173,6 +174,9 @@ Migrations are in [`apps/web/db/migrations`](apps/web/db/migrations).
 Details: [docs/learning-analytics.md](docs/learning-analytics.md).
 
 ### Vultr
+
+_This is the hackathon build. Since December 2026 the live site runs on free plans instead
+(Vercel, Render, Cloudflare R2: [docs/hosting.md](docs/hosting.md))._
 
 - **Cloud Compute** (2 vCPU / 4 GB) runs the whole app with Docker Compose: Caddy, the web app,
   the game server and the lesson worker ([`deploy/`](deploy)). `cloud-init.yaml` sets up the
@@ -364,8 +368,11 @@ Ms. Fenwick's answer quality has its own 20-question eval:
 
 ## Deploy
 
-One Vultr server, Docker Compose, Caddy for HTTPS ([docs/vultr.md](docs/vultr.md) has the
-one-time setup):
+The web app is on Vercel and the game server on Render's free plan. Both deploy on a push to
+`library-remake`, and lesson files live in Cloudflare R2. See [docs/hosting.md](docs/hosting.md).
+
+The hackathon's one-server setup (Vultr, Docker Compose, Caddy; [docs/vultr.md](docs/vultr.md))
+still works on any Docker host:
 
 ```bash
 cp deploy/env/web.env.example deploy/env/web.env     # fill in (names as above)

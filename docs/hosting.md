@@ -1,0 +1,71 @@
+# Hosting: Vercel + Render + Cloudflare R2
+
+Since December 2026 Cram Club runs on free plans, and nothing is on Vultr any more
+([vultr.md](vultr.md) describes the hackathon setup it replaced):
+
+```
+Browser ── https://cramclub.study ──▶ Vercel (Hobby)        apps/web: pages, /api/*, Auth0,
+   │                                   │                     lesson jobs (in the background)
+   │                                   ├──▶ Tiger Data Postgres (unchanged)
+   │                                   └──▶ Cloudflare R2 bucket cramclub-lessons (S3 API)
+   │                                         ▲
+   ├── PUT big uploads (presigned) ──────────┘
+   │
+   └── wss://GAME_HOST ──▶ Render (free web service)       apps/game-server (Colyseus)
+                             └── POST https://cramclub.study/api/internal/fenwick-chat (signed)
+```
+
+| Piece        | Where                                    | Config                                                                                    |
+| ------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Web app      | Vercel project (root `apps/web`)         | env in Vercel; `apps/web/vercel.json` holds the daily cron                                |
+| Game server  | Render web service, Docker, free plan    | `deploy/Dockerfile.game`; env `GAME_TICKET_SECRET`, `ALLOWED_ORIGINS`, `WEB_INTERNAL_URL` |
+| Lesson files | Cloudflare R2, bucket `cramclub-lessons` | `OBJECT_STORAGE_*` in Vercel; CORS allows the site and localhost:3100                     |
+| Database     | Tiger Data (as before)                   | `DATABASE_URL`                                                                            |
+| Domain       | Porkbun DNS → Vercel                     | apex A record and `www` CNAME as Vercel's domain page says                                |
+
+## What changed to make that possible
+
+- **Game server on Render's free plan.** Vercel can't hold WebSockets open, so Colyseus runs on
+  Render. A free service sleeps after 15 minutes with no traffic and takes about a minute to wake;
+  the title screen pings its `/health` (`wakeGameServer()` in `lib/net/connection.ts`), so it is
+  usually up by the time someone walks in. Until it is, the library works alone and the client
+  keeps retrying. `PORT` comes from Render; `GAME_SERVER_PORT` still wins locally.
+- **No worker process.** On Vercel (`VERCEL` is set, or `LESSON_JOBS=inline`) the web app runs
+  lesson jobs itself (`lib/jobs/runner.ts`): a new or retried lesson, a status poll that finds a
+  job nobody holds, or the daily cron sends a signed `POST /api/internal/lesson-jobs`, which works
+  for 150 s in the background of that request (`after()`, `maxDuration` 300) and chains another
+  run if a job is still going. The pipeline's checkpoints make each run pick up where the last
+  stopped. Locally, `pnpm dev` still starts the worker process (`LESSON_JOBS` unset, no `VERCEL`).
+- **Storage is any S3 bucket.** `lib/storage/s3.ts` takes `OBJECT_STORAGE_ENDPOINT`,
+  `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_REGION` (`auto` for R2). The old
+  `VULTR_OBJECT_STORAGE_*` names still work. Jobs stored as `"vultr"` read as `"s3"`.
+- **Uploads over 4 MB skip Vercel.** Vercel refuses request bodies over 4.5 MB. A form whose
+  files add up to more than 4 MB asks `POST /api/uploads` for presigned PUT URLs, sends the files
+  to R2, and posts references instead (`lib/uploads/`). The notes and PDF routes read them back and
+  delete them; the daily cron sweeps any left behind for a day.
+
+## Deploying
+
+Both deploy from GitHub on a push to `library-remake`, so the web app and the game server stay on
+the same version (an older game server disconnects clients that send a message type it doesn't
+know). Render only rebuilds when the game server, `packages/` or its Dockerfile change.
+
+By hand: `npx vercel deploy --prod` from `apps/web`, and Render's **Manual Deploy** button.
+
+## Environment
+
+Vercel (Production): `DATABASE_URL`, `LEARNER_SECRET`, `EMAIL_HASH_SECRET`, `AUTH0_DOMAIN`,
+`AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`, `APP_BASE_URL=https://cramclub.study`,
+`GAME_TICKET_SECRET`, `GEMINI_API_KEY`, `TINYFISH_API_KEY`, `ELEVENLABS_API_KEY`,
+`OBJECT_STORAGE_*`, `CRON_SECRET`, `NEXT_PUBLIC_GAME_SERVER_URL=wss://GAME_HOST` (inlined at
+build time: redeploy after changing it), `ENABLE_EXPERIMENTAL_COREPACK=1` (so Vercel uses the
+pnpm in `packageManager`).
+
+Render: `GAME_TICKET_SECRET` (the same value), `ALLOWED_ORIGINS=https://cramclub.study`,
+`WEB_INTERNAL_URL=https://cramclub.study`.
+
+## Free-plan limits to know
+
+- Vercel Hobby is for non-commercial use. Functions get 4.5 MB per request and 300 s each.
+- Render free: 750 instance hours a month (one always-awake service fits), 512 MB, sleeps when idle.
+- R2 free: 10 GB stored, no egress fees.

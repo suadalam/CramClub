@@ -28,6 +28,7 @@ import {
   setPlayerTyping,
 } from "@/lib/chat/store";
 import { faceState, useTrackingStore } from "@/lib/facial-tracking/tracker";
+import { gameHttpUrl } from "@/lib/proof/urls";
 import { isFocusing, usePomodoro } from "@/lib/game/pomodoro";
 import { runtime } from "@/lib/game/runtime";
 import { useGameStore } from "@/lib/game/store";
@@ -641,6 +642,21 @@ function watchLocalState() {
 }
 
 /** Joins the library room and keeps the link up; the returned function leaves. */
+let wokeServer = false;
+/**
+ * The game server runs on Render's free plan, which puts it to sleep when nobody has been in the
+ * library for 15 minutes and takes about a minute to wake it. Calling this on the title screen
+ * starts that early, so the server is usually up by the time the student walks in (until then
+ * they're alone, and connect() keeps retrying). Once per page; fire and forget.
+ */
+export function wakeGameServer() {
+  if (wokeServer) return;
+  wokeServer = true;
+  const url = gameHttpUrl(SERVER_URL, "/health");
+  // no-cors: nothing is read back, the request only has to arrive.
+  if (url) void fetch(url, { mode: "no-cors", cache: "no-store" }).catch(() => {});
+}
+
 export function startMultiplayer(): () => void {
   users += 1;
   if (users === 1) {

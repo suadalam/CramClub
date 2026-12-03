@@ -36,7 +36,7 @@ export interface VultrFacts {
   jobs: Record<string, number> | null;
   lastCompleted: CompletedJobFacts | null;
   storage: {
-    driver: "vultr" | "local" | "invalid";
+    driver: "s3" | "local" | "invalid";
     /** The bucket (or folder) answered a ping; null when not tried. */
     reachable: boolean | null;
     pingMs: number | null;
@@ -53,7 +53,7 @@ export interface CompletedJobFacts {
   research: { from: string; sources: number } | null;
   lessonStored: boolean;
   narration: { recorded: number; scenes: number | null };
-  storage: "vultr" | "local" | null;
+  storage: "s3" | "local" | null;
 }
 
 export type SignedUrlDemo =

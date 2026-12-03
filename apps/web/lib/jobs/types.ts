@@ -83,6 +83,6 @@ export interface LessonJobView {
   attempts: number;
   createdAt: string;
   completedAt: string | null;
-  /** Where the files live ("vultr" in production, "local" in development). */
-  storage: "vultr" | "local";
+  /** Where the files live ("s3", the R2 bucket, in production; "local" in development). */
+  storage: "s3" | "local";
 }

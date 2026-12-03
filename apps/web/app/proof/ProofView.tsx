@@ -427,10 +427,10 @@ function VultrPanel({ r, v }: { r: ProofReport; v: VultrFacts }) {
                   </Pill>
                 </li>
                 <li>
-                  <Pill tone={v.lastCompleted.storage === "vultr" ? "ok" : "off"}>
+                  <Pill tone={v.lastCompleted.storage === "s3" ? "ok" : "off"}>
                     Files on{" "}
-                    {v.lastCompleted.storage === "vultr"
-                      ? "Vultr Object Storage"
+                    {v.lastCompleted.storage === "s3"
+                      ? "Cloud object storage"
                       : (v.lastCompleted.storage ?? "unknown")}
                   </Pill>
                 </li>
@@ -448,8 +448,8 @@ function VultrPanel({ r, v }: { r: ProofReport; v: VultrFacts }) {
             rows={[
               [
                 "Driver",
-                v.storage.driver === "vultr"
-                  ? "Vultr Object Storage (S3 API), private bucket"
+                v.storage.driver === "s3"
+                  ? "Cloudflare R2 (S3 API), private bucket"
                   : v.storage.driver === "local"
                     ? "Local disk (development)"
                     : "Partly configured",

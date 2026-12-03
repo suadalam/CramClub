@@ -24,6 +24,12 @@ vi.mock("@/lib/jobs/server", async () => {
   };
 });
 vi.mock("@/lib/storage", () => ({ getStorage: vi.fn() }));
+// after() needs a Next request scope; here it only records the background work it was given.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
+vi.mock("@/lib/jobs/runner", () => ({ startLessonRun: vi.fn(), startRunIfWaiting: vi.fn() }));
 
 const auth = await import("@/lib/auth/currentUser");
 const jobs = await import("@/lib/jobs/server");

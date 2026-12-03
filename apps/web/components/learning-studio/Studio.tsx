@@ -48,6 +48,7 @@ import {
   type Level,
 } from "@/lib/learning-studio/schema";
 import { chunkPages } from "@/lib/learning-studio/text";
+import { withBigFilesUploaded } from "@/lib/uploads/client";
 import { LessonPlayer } from "./LessonPlayer";
 
 const MAX_MB = 15;
@@ -244,7 +245,8 @@ export default function Studio({ book }: { book?: StudioBookProps } = {}) {
       setStage(1);
       const ex = await fetch("/api/learning-studio/extract", {
         method: "POST",
-        body: form,
+        // Over 4 MB, the PDF goes to the bucket first (Vercel takes 4.5 MB per request).
+        body: await withBigFilesUploaded(form, "file"),
         signal: ctrl.signal,
       });
       if (!ex.ok) throw new Error(await apiError(ex));

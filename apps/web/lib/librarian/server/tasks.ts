@@ -15,6 +15,7 @@ import {
   retryLessonJob,
   workerStatus,
 } from "@/lib/jobs/server";
+import { startLessonRun, startRunIfWaiting } from "@/lib/jobs/runner";
 import { BUSY_JOB_STATUSES } from "@/lib/jobs/types";
 import { getStorage } from "@/lib/storage";
 import type {
@@ -1065,9 +1066,9 @@ export async function requestLesson(
 }
 
 /**
- * Hands the lesson to the library's cloud worker (lib/jobs: a separate process on the Vultr
- * server, which builds it from this request's sources, records the narration and stores the
- * files) when a worker is online. A failed cloud lesson for the same plan item is retried, so it
+ * Hands the lesson to the library's cloud worker (lib/jobs: a separate process, or a background
+ * run of the web app on Vercel, which builds it from this request's sources, records the
+ * narration and stores the files) when a worker is online. A failed cloud lesson for the same plan item is retried, so it
  * resumes from its checkpoint. Lessons from notes stay in-request: they're built from the notes'
  * own pages, which the worker doesn't read. Returns the job id, or null to make it here instead.
  */
@@ -1099,6 +1100,7 @@ async function queueCloudLesson(
           });
       if (out.ok) {
         jobId = out.body.id;
+        await startLessonRun();
         await patchDetails(sql, id, {
           cloud: {
             jobId,
@@ -1130,6 +1132,7 @@ async function syncCloudLesson(
 ) {
   const job = await getLessonJob(sql, userId, cloud.jobId);
   if (!job) return failTask(sql, id, "lesson", new Error("the cloud lesson job is gone"));
+  await startRunIfWaiting(job.row);
   const v = job.view;
   const next = {
     ...cloud,

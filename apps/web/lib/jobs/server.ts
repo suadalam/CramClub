@@ -10,7 +10,15 @@ import {
   LessonSchema,
   type Level,
 } from "@/lib/learning-studio/schema";
-import { type ObjectStorage, lessonKey, sceneAudioKey, storageDriver } from "@/lib/storage";
+import {
+  type ObjectStorage,
+  type StorageDriver,
+  lessonKey,
+  sceneAudioKey,
+  storageDriver,
+  storedDriver,
+} from "@/lib/storage";
+import { inlineLessonJobs } from "./mode";
 import {
   BUSY_JOB_STATUSES,
   JOB_LEASE_SECONDS,
@@ -85,8 +93,8 @@ export interface JobCheckpoint {
   lesson?: string;
   /** Narration clips already stored (scene = 0-based index into lesson.scenes). */
   recorded?: LessonAudioRef[];
-  /** Where this job's files were written. */
-  storage?: "vultr" | "local";
+  /** Where this job's files were written ("vultr" on jobs from before the move to R2). */
+  storage?: StorageDriver | "vultr";
 }
 
 /** A lesson_jobs row (the columns this module reads). */
@@ -110,6 +118,10 @@ export interface JobRow {
   error_retryable: boolean;
   created_at: Date;
   completed_at: Date | null;
+  /** When it may next be claimed (a retry waits here). */
+  run_after?: Date | number | null;
+  /** Until when its current claim holds (null: nobody has it). */
+  lease_until?: Date | number | null;
 }
 
 /** What the worker holds after a claim. `token` fences every write it makes. */
@@ -141,7 +153,7 @@ const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
 export function jobView(
   row: JobRow,
-  currentDriver: "vultr" | "local" = storageDriver() === "local" ? "local" : "vultr",
+  currentDriver: StorageDriver = storageDriver() === "local" ? "local" : "s3",
 ): LessonJobView {
   const checkpoint = row.checkpoint ?? {};
   return {
@@ -166,7 +178,7 @@ export function jobView(
     attempts: row.attempts,
     createdAt: iso(row.created_at)!,
     completedAt: iso(row.completed_at),
-    storage: checkpoint.storage ?? currentDriver,
+    storage: checkpoint.storage ? storedDriver(checkpoint.storage) : currentDriver,
   };
 }
 
@@ -300,8 +312,12 @@ export async function retryLessonJob(
   return fail(409, "conflict", "Only a lesson that failed can be retried.");
 }
 
-/** For /api/health: how long since any worker checked in (null: never). */
+/**
+ * For /api/health: how long since any worker checked in (null: never). Where the web app runs
+ * jobs itself (lib/jobs/mode.ts), there's always someone to run them.
+ */
 export async function workerStatus(sql: Sql) {
+  if (inlineLessonJobs()) return { lastSeenSecondsAgo: 0, online: true };
   const [r] = await sql<{ ago: number | null }[]>`/* worker:last-seen */
     SELECT extract(epoch FROM now() - max(seen_at))::float8 AS ago FROM worker_heartbeats`;
   const ago = r?.ago ?? null;
@@ -356,6 +372,27 @@ export async function claimLessonJob(sql: Sql, workerId: string): Promise<Claime
     WHERE j.id = next.id
     RETURNING j.*`;
   return row ? toClaim(row) : null;
+}
+
+/**
+ * Seconds until the next job could be claimed (0: now), or null when none is waiting. Jobs that
+ * someone holds a live claim on don't count: their holder hands them back or finishes them.
+ */
+export async function nextClaimableInSeconds(sql: Sql): Promise<number | null> {
+  const [r] = await sql<{ wait: number | null }[]>`/* jobs:next */
+    SELECT greatest(0, extract(epoch FROM min(run_after) - now()))::float8 AS wait
+    FROM lesson_jobs
+    WHERE status NOT IN ('completed', 'failed') AND attempts < ${MAX_JOB_ATTEMPTS}
+      AND (lease_until IS NULL OR lease_until < now())`;
+  return r?.wait ?? null;
+}
+
+/** A busy job nobody is working on right now (due, unclaimed or abandoned). */
+export function waitingForRunner(row: JobRow, now = Date.now()): boolean {
+  if (!isBusy(row.status) || row.attempts >= MAX_JOB_ATTEMPTS) return false;
+  const free = !row.lease_until || new Date(row.lease_until).getTime() < now;
+  const due = !row.run_after || new Date(row.run_after).getTime() <= now;
+  return free && due;
 }
 
 /** Keeps the claim alive. False when it's gone (the job was reclaimed, finished or deleted). */

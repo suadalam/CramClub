@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 #
-# OVR game server (apps/game-server, Colyseus) for the Vultr server. Built by
-# deploy/docker-compose.yml with the repo root as context. tsup bundles @ovr/shared into dist/;
-# the Colyseus packages stay in node_modules.
+# Cram Club's game server (apps/game-server, Colyseus), built with the repo root as context. Runs
+# on Render's free plan (docs/hosting.md), which sets PORT; locally/Compose GAME_SERVER_PORT wins.
+# tsup bundles @ovr/shared into dist/; the Colyseus packages stay in node_modules.
 
 ARG NODE_VERSION=26
 
@@ -18,16 +18,15 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/game-server/package.json apps/game-server/
 COPY packages/shared/package.json packages/shared/
 COPY packages/config/package.json packages/config/
-RUN --mount=type=cache,id=ovr-pnpm-store,target=/pnpm-store \
-    pnpm install --frozen-lockfile --store-dir /pnpm-store --filter "@ovr/game-server..."
+# No BuildKit cache mount: Render's builder doesn't keep one, and the install is small.
+RUN pnpm install --frozen-lockfile --filter "@ovr/game-server..."
 COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/game-server apps/game-server
 RUN pnpm --filter @ovr/game-server build
 
 FROM build AS game
-ENV NODE_ENV=production \
-    GAME_SERVER_PORT=2567
+ENV NODE_ENV=production
 USER node
 WORKDIR /app/apps/game-server
 EXPOSE 2567

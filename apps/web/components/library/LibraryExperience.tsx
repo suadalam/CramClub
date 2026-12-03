@@ -14,7 +14,7 @@ import { LibraryScene } from "@/components/world/LibraryScene";
 import { useProfileStore } from "@/lib/avatar/profile";
 import { exitPointerLock } from "@/lib/game/pointer";
 import { watchTableAccess } from "@/lib/game/tableAccess";
-import { startMultiplayer, useNet } from "@/lib/net/connection";
+import { startMultiplayer, useNet, wakeGameServer } from "@/lib/net/connection";
 import * as chatStore from "@/lib/chat/store";
 import { remoteLive, useRemotePlayers } from "@/lib/net/players";
 import { usePomodoro } from "@/lib/game/pomodoro";
@@ -131,6 +131,8 @@ export default function LibraryExperience() {
       phase === "playing" ||
       (phase === "creator" && creatorFrom === "playing"));
 
+  // From the title screen on, so a sleeping game server is awake by the time you walk in.
+  useEffect(() => wakeGameServer(), []);
   useEffect(() => {
     if (!inLibrary) return;
     return startMultiplayer();

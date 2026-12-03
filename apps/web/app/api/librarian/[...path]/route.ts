@@ -31,6 +31,7 @@ import {
 } from "@/lib/librarian/server/tasks";
 import { tinyfishConfigured } from "@/lib/librarian/server/tinyfish";
 import { NOTES_LIMITS, NOTES_OUTCOMES } from "@/lib/librarian/types";
+import { UploadRefError, filesFrom } from "@/lib/uploads/server";
 
 /**
  * The AI Librarian API (contract in lib/librarian/types.ts). The learner always comes from the
@@ -149,8 +150,8 @@ const NOTES_FIELD_ERRORS: Record<string, string> = {
 };
 
 /**
- * Study from notes: multipart { files (1–3 PDF/.txt/.md), message?, outcome, examDate?,
- * minutesPerDay? }. The files are checked and turned into text here; the text is stored with the
+ * Study from notes: multipart { files (1–3 PDF/.txt/.md, or references to them in the bucket when
+ * they add up to over 4 MB: lib/uploads), message?, outcome, examDate?, minutesPerDay? }. The files are checked and turned into text here; the text is stored with the
  * request (never the file) and the pipeline runs after the response.
  */
 async function notes(request: Request, sql: NonNullable<ReturnType<typeof setup>>) {
@@ -178,11 +179,16 @@ async function notes(request: Request, sql: NonNullable<ReturnType<typeof setup>
   const form = await request.formData().catch(() => null);
   if (!form) return no(400, "bad_request", "Send the notes as form data, in fields called files.");
   try {
+    // Files over 4 MB in all arrive as references to the bucket (lib/uploads): read them back.
     const entries = form.getAll("files");
-    if (entries.some((f) => !(f instanceof File)))
-      return no(400, "bad_request", "The files field should only hold files.");
-    const files = entries as File[];
-    checkCount(files.length);
+    checkCount(entries.length);
+    let files: File[];
+    try {
+      files = await filesFrom(entries);
+    } catch (err) {
+      if (err instanceof UploadRefError) return no(400, "bad_request", err.message);
+      throw err;
+    }
     const field = (k: string) => {
       const v = form.get(k);
       return typeof v === "string" ? v.trim() || undefined : (v ?? undefined);

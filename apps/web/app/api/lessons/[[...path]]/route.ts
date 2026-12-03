@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { clientKey, createRateLimiter, readJson } from "@/lib/ai/http";
 import { authFail, currentUser, requireUser } from "@/lib/auth/currentUser";
@@ -11,14 +12,16 @@ import {
   retryLessonJob,
   sceneAudio,
 } from "@/lib/jobs/server";
+import { startLessonRun, startRunIfWaiting } from "@/lib/jobs/runner";
 import { db } from "@/lib/learning/server/db";
 import { parseRange, sceneParam } from "@/lib/lessons/http";
 import { getStorage } from "@/lib/storage";
 
 /**
  * The Living Library's cloud lessons (contract in lib/jobs/types.ts). The work itself happens in
- * the worker (a separate process on the Vultr server); these handlers only enqueue, report and
- * hand out the stored files.
+ * the worker (lib/jobs/mode.ts: a separate process, or on Vercel a background run of this app that
+ * these handlers start, lib/jobs/runner.ts); these handlers only enqueue, report and hand out the
+ * stored files.
  *
  * Identity is the verified Auth0 session (or, for reads, the signed learner cookie the Librarian
  * uses): never an id from the request. Making or retrying a lesson needs a signed-in student;
@@ -88,6 +91,8 @@ export async function GET(request: Request, { params }: Ctx) {
     if (path.length === 1) {
       const job = await getLessonJob(sql, me, id);
       if (!job) return notFound();
+      // Nobody working on it (a run was cut off, or a retry came due): start one.
+      after(() => startRunIfWaiting(job.row));
       const lesson = job.view.status === "completed" ? await loadLesson(getStorage(), id) : null;
       return Response.json(lesson ? { ...job.view, lesson } : job.view, { headers: NO_STORE });
     }
@@ -106,8 +111,8 @@ export async function GET(request: Request, { params }: Ctx) {
 }
 
 /**
- * The narration, after the access check: a redirect to a short-lived signed URL on Vultr Object
- * Storage (the bucket is private), or, with the local driver, the bytes themselves with Range
+ * The narration, after the access check: a redirect to a short-lived signed URL on the R2
+ * bucket (it is private), or, with the local driver, the bytes themselves with Range
  * support so the player can seek.
  */
 async function sendAudio(request: Request, key: string) {
@@ -164,6 +169,7 @@ export async function POST(request: Request, { params }: Ctx) {
           429,
         );
       const out = await enqueueLessonJob(sql, learnerId, body.data);
+      if (out.ok) after(() => startLessonRun());
       return out.ok
         ? Response.json(out.body, { status: 202, headers: NO_STORE })
         : fail(out.code, out.message, out.status);
@@ -174,6 +180,7 @@ export async function POST(request: Request, { params }: Ctx) {
     if (path.length === 2 && action === "retry" && id && uuid.safeParse(id).success) {
       if (!allowRetry(learnerId)) return authFail("rate_limited", "Slow down a little.", 429);
       const out = await retryLessonJob(sql, learnerId, id);
+      if (out.ok) after(() => startLessonRun());
       return out.ok
         ? Response.json(out.body, { status: out.status, headers: NO_STORE })
         : fail(out.code, out.message, out.status);

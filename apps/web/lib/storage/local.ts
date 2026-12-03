@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { assertKey, byteLength } from "./keys";
 import type { ObjectStorage, StoredObject } from "./types";
@@ -76,6 +76,20 @@ export function createLocalStorage(root: string = defaultLocalRoot()): ObjectSto
 
     async signedGetUrl() {
       return null;
+    },
+
+    async signedPutUrl() {
+      return null;
+    },
+
+    async delete(key) {
+      await rm(file(key), { force: true });
+      await rm(meta(key), { force: true });
+    },
+
+    async sweep() {
+      // Development: uploads never land here (the API takes them directly).
+      return 0;
     },
 
     async ping() {

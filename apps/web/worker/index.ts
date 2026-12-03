@@ -40,7 +40,7 @@ function fatal(message: string): never {
 const sql = db() ?? fatal("DATABASE_URL is not set (apps/web/.env.local or the service's env).");
 const driver = storageDriver();
 if (driver === "invalid")
-  fatal("Vultr Object Storage is partly configured: set all four VULTR_OBJECT_STORAGE_* values.");
+  fatal("Object storage is partly configured: set all four OBJECT_STORAGE_* values.");
 
 const stop = new AbortController();
 let beating = true;

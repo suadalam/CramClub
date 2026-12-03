@@ -33,7 +33,7 @@ const STAGES: { status: LessonJobStatus; label: string }[] = [
 
 /** Where the files live, in words. */
 export function storageLabel(storage: LessonJobView["storage"]) {
-  return storage === "vultr" ? "Stored on Vultr Object Storage" : "Stored on this server (dev)";
+  return storage === "s3" ? "Stored in the library's cloud storage" : "Stored on this server (dev)";
 }
 
 /** A small "where it's stored" sticker. */
@@ -41,8 +41,8 @@ export function StorageBadge({ storage }: { storage: LessonJobView["storage"] })
   return (
     <span
       title={
-        storage === "vultr"
-          ? "The narration and lesson are kept in the library's private Vultr bucket"
+        storage === "s3"
+          ? "The narration and lesson are kept in the library's private cloud bucket"
           : "Development storage: files are kept on the server's disk"
       }
       className="inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-walnut bg-canvas px-2 py-px font-display text-[12px] leading-5 font-semibold text-walnut"

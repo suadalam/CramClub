@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -8,11 +9,17 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StorageConfigError, getStorage, storageDriver, vultrConfigFromEnv } from "./index";
+import {
+  StorageConfigError,
+  getStorage,
+  s3ConfigFromEnv,
+  storageDriver,
+  storedDriver,
+} from "./index";
 import { StorageKeyError } from "./keys";
 import { createLocalStorage } from "./local";
-import { lessonKey, sceneAudioKey } from "./types";
-import { type S3Like, type VultrConfig, createVultrStorage } from "./vultr";
+import { UPLOAD_KEY, lessonKey, sceneAudioKey, uploadKey } from "./types";
+import { type S3Config, type S3Like, createS3Storage } from "./s3";
 
 const JOB = "6f1c2b9e-1d1a-4c39-9a51-0d1f9b1e2a33";
 
@@ -53,7 +60,7 @@ describe("local driver", () => {
   });
 });
 
-/** Records every S3 command; answers like Vultr would for a small in-memory bucket. */
+/** Records every S3 command; answers like R2 would for a small in-memory bucket. */
 function fakeS3() {
   const objects = new Map<string, { body: Uint8Array; type: string }>();
   const sent: unknown[] = [];
@@ -82,6 +89,10 @@ function fakeS3() {
           });
         return { Body: { transformToByteArray: async () => o.body } };
       }
+      if (command instanceof DeleteObjectCommand) {
+        objects.delete(command.input.Key!);
+        return {};
+      }
       if (command instanceof HeadBucketCommand) return {};
       throw new Error("unexpected command");
     },
@@ -89,19 +100,19 @@ function fakeS3() {
   return { client, objects, sent };
 }
 
-const CONFIG: VultrConfig = {
-  endpoint: "https://ewr1.vultrobjects.com",
+const CONFIG: S3Config = {
+  endpoint: "https://acct123.r2.cloudflarestorage.com",
   bucket: "ovr-lessons",
   accessKeyId: "TESTACCESSKEY",
   secretAccessKey: "test-secret-never-in-urls",
-  region: "us-east-1",
+  region: "auto",
 };
 
-describe("vultr driver", () => {
+describe("s3 driver", () => {
   it("puts private objects with their content type, and reads them back", async () => {
     const s3 = fakeS3();
-    const store = createVultrStorage(CONFIG, s3.client);
-    expect(store.driver).toBe("vultr");
+    const store = createS3Storage(CONFIG, s3.client);
+    expect(store.driver).toBe("s3");
     expect(await store.head(sceneAudioKey(JOB, 1))).toBeNull();
     expect(await store.get(sceneAudioKey(JOB, 1))).toBeNull();
     const out = await store.put(sceneAudioKey(JOB, 1), new Uint8Array([9, 9]), "audio/mpeg");
@@ -116,13 +127,15 @@ describe("vultr driver", () => {
     expect(await store.head(sceneAudioKey(JOB, 1))).toEqual(out);
     expect(await store.get(sceneAudioKey(JOB, 1))).toEqual(new Uint8Array([9, 9]));
     expect(await store.ping()).toBe(true);
+    await store.delete(sceneAudioKey(JOB, 1));
+    expect(await store.get(sceneAudioKey(JOB, 1))).toBeNull();
     await expect(store.put("../x", "x", "text/plain")).rejects.toBeInstanceOf(StorageKeyError);
   });
 
   it("signs short-lived GET URLs without the secret (signing is offline)", async () => {
-    const store = createVultrStorage(CONFIG, fakeS3().client);
+    const store = createS3Storage(CONFIG, fakeS3().client);
     const url = new URL((await store.signedGetUrl(sceneAudioKey(JOB, 0), 300))!);
-    expect(url.origin).toBe("https://ewr1.vultrobjects.com");
+    expect(url.origin).toBe("https://acct123.r2.cloudflarestorage.com");
     expect(url.pathname).toBe(`/ovr-lessons/lessons/${JOB}/scene-0.mp3`);
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("X-Amz-Credential")).toMatch(/^TESTACCESSKEY\//);
@@ -131,8 +144,20 @@ describe("vultr driver", () => {
     expect(capped.searchParams.get("X-Amz-Expires")).toBe("3600");
   });
 
+  it("signs upload URLs that pin the file's type and size", async () => {
+    const store = createS3Storage(CONFIG, fakeS3().client);
+    const key = uploadKey("0b6d3c3e-5f0a-4a51-9d0e-3c9b1f2a4e5d", 0);
+    expect(key).toMatch(UPLOAD_KEY);
+    const url = new URL((await store.signedPutUrl(key, "application/pdf", 1234, 600))!);
+    expect(url.pathname).toBe(`/ovr-lessons/${key}`);
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    const signed = url.searchParams.get("X-Amz-SignedHeaders")!.split(";");
+    expect(signed).toEqual(expect.arrayContaining(["content-length", "content-type", "host"]));
+    expect(url.href).not.toContain(CONFIG.secretAccessKey);
+  });
+
   it("says the bucket is unreachable instead of throwing", async () => {
-    const store = createVultrStorage(CONFIG, {
+    const store = createS3Storage(CONFIG, {
       send: async () => {
         throw new Error("ECONNREFUSED");
       },
@@ -143,32 +168,48 @@ describe("vultr driver", () => {
 
 describe("driver choice", () => {
   const full = {
+    OBJECT_STORAGE_ENDPOINT: "acct123.r2.cloudflarestorage.com/",
+    OBJECT_STORAGE_BUCKET: "ovr-lessons",
+    OBJECT_STORAGE_ACCESS_KEY: "AKID-123",
+    OBJECT_STORAGE_SECRET_KEY: "SK",
+  };
+  const legacy = {
     VULTR_OBJECT_STORAGE_ENDPOINT: "ewr1.vultrobjects.com/",
     VULTR_OBJECT_STORAGE_BUCKET: "ovr-lessons",
     VULTR_OBJECT_STORAGE_ACCESS_KEY: "AKID-123",
     VULTR_OBJECT_STORAGE_SECRET_KEY: "SK",
   };
 
-  it("uses Vultr only when all four settings are present", () => {
+  it("uses the bucket only when all four settings are present", () => {
     expect(storageDriver({})).toBe("local");
     expect(getStorage({ LOCAL_STORAGE_DIR: tmpdir() }).driver).toBe("local");
-    expect(vultrConfigFromEnv(full)).toEqual({
-      endpoint: "https://ewr1.vultrobjects.com",
+    expect(s3ConfigFromEnv(full)).toEqual({
+      endpoint: "https://acct123.r2.cloudflarestorage.com",
       bucket: "ovr-lessons",
       accessKeyId: "AKID-123",
       secretAccessKey: "SK",
       region: "us-east-1",
     });
-    expect(getStorage(full).driver).toBe("vultr");
-    expect(vultrConfigFromEnv({ ...full, VULTR_OBJECT_STORAGE_REGION: "ewr1" })?.region).toBe(
+    expect(getStorage(full).driver).toBe("s3");
+    expect(s3ConfigFromEnv({ ...full, OBJECT_STORAGE_REGION: "auto" })?.region).toBe("auto");
+  });
+
+  it("still reads the older VULTR_OBJECT_STORAGE_* names, unless any new one is set", () => {
+    expect(s3ConfigFromEnv(legacy)?.endpoint).toBe("https://ewr1.vultrobjects.com");
+    expect(s3ConfigFromEnv({ ...legacy, VULTR_OBJECT_STORAGE_REGION: "ewr1" })?.region).toBe(
       "ewr1",
     );
+    expect(s3ConfigFromEnv({ ...legacy, ...full })?.endpoint).toBe(
+      "https://acct123.r2.cloudflarestorage.com",
+    );
+    expect(storedDriver("vultr")).toBe("s3");
+    expect(storedDriver("local")).toBe("local");
   });
 
   it("refuses a partial setup, naming the missing settings but never the values", () => {
-    const partial = { ...full, VULTR_OBJECT_STORAGE_SECRET_KEY: "" };
+    const partial = { ...full, OBJECT_STORAGE_SECRET_KEY: "" };
     expect(() => getStorage(partial)).toThrow(StorageConfigError);
-    expect(() => getStorage(partial)).toThrow(/VULTR_OBJECT_STORAGE_SECRET_KEY/);
+    expect(() => getStorage(partial)).toThrow(/OBJECT_STORAGE_SECRET_KEY/);
     expect(() => getStorage(partial)).not.toThrow(/AKID-123/);
     expect(storageDriver(partial)).toBe("invalid");
   });

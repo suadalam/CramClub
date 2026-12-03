@@ -1,5 +1,9 @@
 # OVR on Vultr ("The Living Library")
 
+> **Retired in December 2026.** Cram Club now runs on Vercel, Render and Cloudflare R2
+> ([hosting.md](hosting.md)). This page describes the hackathon setup, which `deploy/` can still
+> stand up on any Docker host.
+
 Vultr runs OVR's backend: the website and its API, the multiplayer game server, and a
 **background worker** that researches, writes and narrates lessons while the student is away. The
 lesson files it makes (narration MP3s and the lesson document) are kept in **Vultr Object

@@ -6,7 +6,7 @@ import { LESSON_JOB_STATUSES, WORKER_HEARTBEAT_SECONDS } from "@/lib/jobs/types"
 import { LIBRARY_TIME_ZONE as TZ, MIN_GROUP } from "@/lib/learning/rules";
 import { db } from "@/lib/learning/server/db";
 import { lastDays, libraryDay } from "@/lib/learning/server/queries";
-import { getStorage, sceneAudioKey, storageDriver } from "@/lib/storage";
+import { getStorage, sceneAudioKey, storageDriver, storedDriver } from "@/lib/storage";
 import { ttlCache } from "./cache";
 import { formatInterval } from "./format";
 import { type CheckRows, buildIntegrity } from "./integrity";
@@ -451,15 +451,15 @@ async function signedUrlDemo(
   job: { id: string; scene: number | null; storage: string | null } | null,
 ): Promise<SignedUrlDemo> {
   const driver = storageDriver();
-  if (driver !== "vultr")
+  if (driver !== "s3")
     return {
       status: "unavailable",
       reason:
         driver === "local"
-          ? "This server keeps files on its own disk (development), so there's nothing to sign. On the Vultr deployment every file is read through a short-lived signed URL."
+          ? "This server keeps files on its own disk (development), so there's nothing to sign. In production every file is read through a short-lived signed URL."
           : "Object storage is only partly configured on this server.",
     };
-  if (!job || job.scene === null || job.storage !== "vultr")
+  if (!job || job.scene === null || !job.storage || storedDriver(job.storage) !== "s3")
     return {
       status: "unavailable",
       reason: "No finished lesson with narration is stored in the bucket yet.",
@@ -566,7 +566,7 @@ async function vultrFacts(sql: Sql | null): Promise<VultrFacts> {
                 recorded: int(r.recorded),
                 scenes: r.scene_count === null ? null : int(r.scene_count),
               },
-              storage: (r.storage as CompletedJobFacts["storage"]) ?? null,
+              storage: r.storage ? storedDriver(r.storage) : null,
             };
             return {
               facts,

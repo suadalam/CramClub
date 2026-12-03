@@ -16,6 +16,7 @@ import {
   lessonKey,
   sceneAudioKey,
   storageDriver,
+  storageUsable,
   storedDriver,
 } from "@/lib/storage";
 import { inlineLessonJobs } from "./mode";
@@ -317,7 +318,11 @@ export async function retryLessonJob(
  * jobs itself (lib/jobs/mode.ts), there's always someone to run them.
  */
 export async function workerStatus(sql: Sql) {
-  if (inlineLessonJobs()) return { lastSeenSecondsAgo: 0, online: true };
+  // No bucket on Vercel: nothing could store a cloud lesson, so lessons are made in-request.
+  if (inlineLessonJobs())
+    return storageUsable()
+      ? { lastSeenSecondsAgo: 0, online: true }
+      : { lastSeenSecondsAgo: null, online: false };
   const [r] = await sql<{ ago: number | null }[]>`/* worker:last-seen */
     SELECT extract(epoch FROM now() - max(seen_at))::float8 AS ago FROM worker_heartbeats`;
   const ago = r?.ago ?? null;

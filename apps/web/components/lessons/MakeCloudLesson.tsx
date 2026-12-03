@@ -93,6 +93,7 @@ export function MakeCloudLesson({ onCreated }: { onCreated: (job: LessonJobView)
   };
 
   const online = workerOnline(health ?? null);
+  const off = health?.cloudLessons === false;
 
   return (
     <form
@@ -161,7 +162,7 @@ export function MakeCloudLesson({ onCreated }: { onCreated: (job: LessonJobView)
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <button type="submit" className={BTN.primary} disabled={busy}>
+        <button type="submit" className={BTN.primary} disabled={busy || off}>
           {busy ? <Spinner /> : <IconSend size={18} strokeWidth={2.25} />}
           {busy ? "Queuing…" : "Make it in the cloud"}
         </button>
@@ -174,9 +175,11 @@ export function MakeCloudLesson({ onCreated }: { onCreated: (job: LessonJobView)
               aria-hidden
               className={`h-2.5 w-2.5 rounded-full border-2 border-walnut ${online ? "bg-leaf" : "bg-surface"}`}
             />
-            {online
-              ? "The cloud worker is online."
-              : "The cloud worker is offline right now: your lesson waits in the queue and starts when it's back."}
+            {off
+              ? "Cloud lessons are off on this server for now: make one at a table's whiteboard (press L) or in the Learning Studio."
+              : online
+                ? "The cloud worker is online."
+                : "The cloud worker is offline right now: your lesson waits in the queue and starts when it's back."}
           </p>
         )}
       </div>

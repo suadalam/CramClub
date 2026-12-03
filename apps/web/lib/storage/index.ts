@@ -79,5 +79,14 @@ export function storageDriver(env: Env = process.env): StorageDriver | "invalid"
   }
 }
 
+/**
+ * Whether files can be stored at all: a bucket anywhere, or the local disk anywhere but Vercel
+ * (read-only there). Without it, cloud lessons and big uploads are switched off (docs/hosting.md).
+ */
+export function storageUsable(env: Env = process.env): boolean {
+  const driver = storageDriver(env);
+  return driver === "s3" || (driver === "local" && !env.VERCEL);
+}
+
 /** A driver name as stored with a job: rows from before the move to R2 say "vultr". */
 export const storedDriver = (value: unknown): StorageDriver => (value === "local" ? "local" : "s3");

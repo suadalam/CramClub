@@ -24,6 +24,8 @@ export interface Health {
   ok: boolean;
   db: boolean;
   storage: boolean;
+  /** False where the server has nowhere to keep cloud lessons (absent from older servers). */
+  cloudLessons?: boolean;
   worker: { lastSeenSecondsAgo: number | null };
 }
 

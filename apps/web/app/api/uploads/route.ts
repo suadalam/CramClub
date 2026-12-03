@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { clientKey, createRateLimiter, readJson } from "@/lib/ai/http";
 import { crossOriginRefused, crossOriginWrite } from "@/lib/auth/sameOrigin";
-import { getStorage, uploadKey } from "@/lib/storage";
+import { getStorage, storageUsable, uploadKey } from "@/lib/storage";
 import { UPLOAD_LIMITS, type UploadGrant, uploadContentType } from "@/lib/uploads/types";
 
 /**
@@ -11,7 +11,8 @@ import { UPLOAD_LIMITS, type UploadGrant, uploadContentType } from "@/lib/upload
  * limit straight to the bucket (lib/uploads/types.ts). Each URL takes exactly the declared type
  * and size, for UPLOAD_LIMITS.urlSeconds. The API that later receives the reference checks the
  * file like any other upload, then deletes it; the daily cron sweeps any left behind.
- * 400 bad request; 403 from another site; 429 too many; 501 when storage is the local disk
+ * 400 bad request; 403 from another site; 429 too many; 413 where there's no bucket to send them
+ * to (Vercel without one: files must fit in one request); 501 when storage is the local disk
  * (development), where the form should simply post the files.
  */
 export const runtime = "nodejs";
@@ -43,6 +44,12 @@ export async function POST(request: Request) {
   if (!body.success) return fail(400, "bad_request", "Choose up to 3 files to upload.");
   const big = body.data.files.find((f) => f.size > UPLOAD_LIMITS.maxBytes);
   if (big) return fail(400, "too_large", `${big.name} is over 15 MB.`);
+  if (!storageUsable())
+    return fail(
+      413,
+      "too_large",
+      "Files over 4 MB in all can't be uploaded here yet. Try a smaller file, or fewer at once.",
+    );
   const storage = getStorage();
   const id = randomUUID();
   const uploads: UploadGrant["uploads"] = [];

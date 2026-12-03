@@ -1,0 +1,22 @@
+# What `vercel deploy` from the repo root uploads (the project's Root Directory is apps/web; it
+# also needs the workspace packages and the root manifests). Git deploys only see tracked files.
+/*
+!/apps
+!/packages
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/tsconfig.base.json
+!/.npmrc
+/apps/*
+!/apps/web
+**/node_modules
+**/.next
+**/.data
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+**/.DS_Store
+**/.auth0-mcp-*
+/apps/web/public/mediapipe
+/apps/web/public/fonts/ems-tech.svg

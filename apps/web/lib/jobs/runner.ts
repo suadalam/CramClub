@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { INTERNAL_SIGNATURE_HEADER, INTERNAL_TIMESTAMP_HEADER, signInternal } from "@ovr/shared";
 import { db } from "@/lib/learning/server/db";
+import { storageUsable } from "@/lib/storage";
 import { inlineLessonJobs } from "./mode";
 import { processClaimedJob } from "./pipeline";
 import {
@@ -36,7 +37,7 @@ export const RUN_PATH = "/api/internal/lesson-jobs";
 
 /** Asks for a run in a new invocation (a signed request to this app). Never throws. */
 export async function startLessonRun(hop = 0): Promise<void> {
-  if (!inlineLessonJobs()) return;
+  if (!inlineLessonJobs() || !storageUsable()) return;
   const secret = process.env.GAME_TICKET_SECRET?.trim();
   const base = process.env.APP_BASE_URL?.trim();
   if (!secret || !base) {

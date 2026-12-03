@@ -15,7 +15,7 @@ import {
 import { startLessonRun, startRunIfWaiting } from "@/lib/jobs/runner";
 import { db } from "@/lib/learning/server/db";
 import { parseRange, sceneParam } from "@/lib/lessons/http";
-import { getStorage } from "@/lib/storage";
+import { getStorage, storageUsable } from "@/lib/storage";
 
 /**
  * The Living Library's cloud lessons (contract in lib/jobs/types.ts). The work itself happens in
@@ -155,6 +155,12 @@ export async function POST(request: Request, { params }: Ctx) {
   const me = await requireUser(request);
   if (me instanceof Response) return me;
   const { sql, learnerId } = me;
+  if (!storageUsable())
+    return fail(
+      "not_available",
+      "Cloud lessons are off on this server for now. Make one at a table's whiteboard (press L) or in the Learning Studio instead.",
+      503,
+    );
   try {
     // POST /api/lessons { topic, level?, length?, taskId? } → 202 (the job checks a taskId is
     // this student's own Librarian request before building from its sources).

@@ -1,11 +1,12 @@
 import { clientKey, createRateLimiter } from "@/lib/ai/http";
 import { workerStatus } from "@/lib/jobs/server";
 import { db } from "@/lib/learning/server/db";
-import { getStorage } from "@/lib/storage";
+import { getStorage, storageUsable } from "@/lib/storage";
 
 /**
- * GET /api/health → { ok, db, storage, worker: { lastSeenSecondsAgo } }, for the Vultr load
- * balancer / uptime check and the "Make a cloud lesson" form. It says only whether each part
+ * GET /api/health → { ok, db, storage, cloudLessons, worker: { lastSeenSecondsAgo } }, for uptime
+ * checks and the "Make a cloud lesson" form. cloudLessons is false where there's nowhere to store
+ * files (Vercel with no bucket: docs/hosting.md); storage then isn't needed for ok. It says only whether each part
  * answers (never hosts, buckets, keys or error text). 200 when the database and storage answer,
  * 503 otherwise; a missing worker doesn't fail the web server's health (lessons wait in the
  * queue), it just shows as lastSeenSecondsAgo: null or a large number.
@@ -53,9 +54,10 @@ export async function GET(request: Request) {
       lastSeenSecondsAgo = null;
     }
   }
-  const ok = dbOk && storageOk;
+  const cloudLessons = storageUsable();
+  const ok = dbOk && (storageOk || !cloudLessons);
   return Response.json(
-    { ok, db: dbOk, storage: storageOk, worker: { lastSeenSecondsAgo } },
+    { ok, db: dbOk, storage: storageOk, cloudLessons, worker: { lastSeenSecondsAgo } },
     { status: ok ? 200 : 503, headers },
   );
 }

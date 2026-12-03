@@ -23,7 +23,7 @@ vi.mock("@/lib/jobs/server", async () => {
     sceneAudio: vi.fn(),
   };
 });
-vi.mock("@/lib/storage", () => ({ getStorage: vi.fn() }));
+vi.mock("@/lib/storage", () => ({ getStorage: vi.fn(), storageUsable: vi.fn(() => true) }));
 // after() needs a Next request scope; here it only records the background work it was given.
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -177,6 +177,20 @@ describe("POST /api/lessons", () => {
     );
     const res = await route.POST(post("", { topic: "Cells" }), ctx());
     expect(res.status).toBe(401);
+    expect(jobs.enqueueLessonJob).not.toHaveBeenCalled();
+  });
+
+  it("refuses cloud lessons where there's nowhere to store them", async () => {
+    vi.mocked(auth.requireUser).mockResolvedValue({
+      learnerId: "me",
+      signedIn: true,
+      authSub: "auth0|me",
+      displayName: "Me",
+      sql: {} as never,
+    });
+    vi.mocked(storage.storageUsable).mockReturnValueOnce(false);
+    const res = await route.POST(post("", { topic: "Cell biology" }), ctx());
+    expect(res.status).toBe(503);
     expect(jobs.enqueueLessonJob).not.toHaveBeenCalled();
   });
 

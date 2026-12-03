@@ -10,6 +10,11 @@
 !/.npmrc
 /apps/*
 !/apps/web
+# The game server's manifest only, so it is a real workspace project to pnpm: the lockfile lists it,
+# and a build cache that left apps/game-server/node_modules behind without it fails a frozen install.
+!/apps/game-server
+/apps/game-server/*
+!/apps/game-server/package.json
 **/node_modules
 **/.next
 **/.data
